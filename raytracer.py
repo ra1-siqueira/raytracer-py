@@ -59,14 +59,23 @@ else:
 lampada = Light(position=Vector3(0, 1.0, 3.0), color=Vector3(1.0, 1.0, 1.0))
 cena.lights.append(lampada)
 
+start_construcao = time.perf_counter()
 #cena.setup_ugrid()
 #cena.setup_octree()
 #cena.setup_kd()
 #cena.setup_bvh()
+end_construcao = time.perf_counter()
 
-start = time.perf_counter()
+start_raytracer = time.perf_counter()
 raycasting(img, camera, cena)
-end = time.perf_counter()
+end_raytracer = time.perf_counter()
 
 save_img("output.ppm", img)
-print(f"Tempo \"raycasting\": {end - start} segundos")
+
+if cena.accel is not None:
+    print(
+        f"Tempo de construção ({type(cena.accel).__name__}): "
+        f"{end_construcao - start_construcao} segundos"
+    )
+
+print(f"Tempo \"raycasting\": {end_raytracer - start_raytracer} segundos")
