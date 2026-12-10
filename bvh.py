@@ -1,10 +1,10 @@
-from geometry import EPSILON
+from geometry import EPSILON, BoundingBox
 
 class BVHPrimitive:
     def __init__(self, primitive, bounds):
         self.primitive = primitive
         self.bounds = bounds
-        self.centroid = primitive.centroid()
+        self.centroid = bounds.centroid()
 
 class BVHNode:
     def __init__(self, bounds):
@@ -19,9 +19,10 @@ class BVHNode:
     def make_leaf(self, first, count):
         self.first = first
         self.count = count
+        self.left = None
+        self.right = None
 
     def make_internal(self, left, right):
-        self.bounds = left.bounds.union(right.bounds)
         self.left = left
         self.right = right
         self.count = 0
@@ -30,13 +31,14 @@ class BVHNode:
         return self.left is None and self.right is None
 
 class BVH:
-    def __init__(self, objects, boxes, leaf_capacity=2):
-        self.leaf_capacity = leaf_capacity
+    def __init__(self, objects, boxes, leaf_cap=2, max_leaf_cap=4):
+        self.leaf_cap = leaf_cap
+        self.max_leaf_cap = max_leaf_cap
         self.primitives = [
             BVHPrimitive(objects[i], boxes[i])
             for i in range (0, len(objects))
         ]
-        
+
         self.root = (
             self._build(0, len(self.primitives))
             if self.primitives else None
@@ -85,19 +87,64 @@ class BVH:
                 stack.append((node.left, left_int[0]))
             elif right_int:
                 stack.append((node.right, right_int[0]))
-        
+
         return hit_min
 
-    def _median_split(self, bounds, first, end):
-        ext = bounds.high - bounds.low
+    def _median_split(self, first, end):
+        prims = self.primitives[first:end]
+        centroids = [p.centroid for p in prims]
+        centroid_box = BoundingBox.from_points(centroids)
+
+        ext = centroid_box.high - centroid_box.low
         axis = max(range(3), key=lambda i: ext[i])
 
         self.primitives[first:end] = sorted(
-            self.primitives[first:end],
+            prims,
             key=lambda prim: prim.centroid[axis]
         )
 
         return (first + end) // 2
+
+    def _sah_split(self, bounds, first, end, c_trav=1.0, c_isect=1.0):
+        count = end - first
+        area_pa = bounds.surface_area()
+
+        if area_pa <= 0:
+            return None
+
+        bcost, bidx, bprims = float("inf"), -1, None
+
+        for axis in range(3):
+            prims = sorted(
+                self.primitives[first:end],
+                key=lambda p: p.centroid[axis]
+            )
+            acc_box = None
+
+            area_right = [0.0] * count
+            for i in range(count - 1, 0, -1):
+                box = prims[i].bounds
+                acc_box = box if acc_box is None else acc_box.union(box)
+                area_right[i] = acc_box.surface_area()
+
+            acc_box = None
+            for i in range(1, count):
+                box = prims[i - 1].bounds
+                acc_box = box if acc_box is None else acc_box.union(box)
+                area_left = acc_box.surface_area()
+                cost = (
+                    c_trav + c_isect * 
+                    (area_left * i + area_right[i] * (count - i)) / area_pa
+                )
+
+                if cost < bcost:
+                    bcost, bidx, bprims = cost, i, prims
+
+        if bcost >= c_isect * count:
+            return None
+
+        self.primitives[first:end] = bprims
+        return first + bidx
 
     def _build(self, first, end):
         bounds = self.primitives[first].bounds
@@ -108,13 +155,23 @@ class BVH:
         node = BVHNode(bounds)
         count = end - first
 
-        if count <= self.leaf_capacity:
+        if count <= self.leaf_cap:
             node.make_leaf(first, count)
-        else:
-            mid = self._median_split(bounds, first, end)
-            left  = self._build(first, mid)
-            right = self._build(mid, end)
-
-            node.make_internal(left, right)
+            return node
         
+        #mid = self._median_split(first, end)
+
+        mid = self._sah_split(bounds, first, end)
+        if mid is None:
+            if count <= self.max_leaf_cap:
+                node.make_leaf(first, count)
+                return node
+
+            mid = self._median_split(first, end)
+
+        
+        left  = self._build(first, mid)
+        right = self._build(mid, end)
+
+        node.make_internal(left, right)
         return node

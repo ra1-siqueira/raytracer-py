@@ -45,6 +45,13 @@ class BoundingBox:
 
         return BoundingBox(low, high)
 
+    @staticmethod
+    def union_all(boxes):
+        result = None
+        for box in boxes:
+            result = box if result is None else result.union(box)
+        return result
+
     def intersect_fast(self, ray, t_min=EPSILON, t_max=float('inf')):
         o, inv = ray.origin, ray.invdir
         lo, hi = self.low, self.high
@@ -71,14 +78,6 @@ class BoundingBox:
             return None
 
         return t_min, t_max
-
-
-    @staticmethod
-    def union_all(boxes):
-        result = None
-        for box in boxes:
-            result = box if result is None else result.union(box)
-        return result
 
     def expanded(self, eps):
         pad = Vector3(eps, eps, eps)
@@ -136,6 +135,14 @@ class BoundingBox:
             center - half_vec,
             center + half_vec
         )
+    
+    def centroid(self):
+        return (self.low + self.high) * 0.5
+
+    def surface_area(self):
+        diff = self.high - self.low
+        return 2.0 * (diff.x * diff.y + diff.y * diff.z + diff.x * diff.z)
+
 
 class Triangle:
     def __init__(self, mesh, face_vertices, face_normals):
